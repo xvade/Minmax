@@ -9,13 +9,13 @@
     color-scheme: light dark;
     --surface: #ffffff; --text: #191919; --muted: #666666; --grid: #e7e7e7;
     --button: #f1f1f1; --selected: #fff3c4;
-    --social: #eb6834; --bed: #2a78d6;
+    --social: #eb6834; --bed: #2a78d6; --gap: #1baf7a;
   }
   @media (prefers-color-scheme: dark) {
     :root {
       --surface: #191919; --text: #efefef; --muted: #9c9c9c; --grid: #333333;
       --button: #2a2a2a; --selected: #4a4120;
-      --social: #d95926; --bed: #3987e5;
+      --social: #d95926; --bed: #3987e5; --gap: #199e70;
     }
   }
   body { margin: 0 auto; max-width: 1100px; padding: 16px;
@@ -62,9 +62,11 @@ causing the other.</p>
     <span class="key" style="background: var(--social)"></span>Last social</label>
   <label><input type="checkbox" id="showBed" checked>
     <span class="key" style="background: var(--bed)"></span>Bedtime</label>
+  <label><input type="checkbox" id="showGap" checked>
+    <span class="key" style="background: var(--gap)"></span>In between</label>
   <span id="shown" style="color: var(--muted)"></span>
 </div>
-<div id="plot"><svg id="chart" role="img" aria-label="Bedtime and last social time per day"></svg><div id="tip"></div></div>
+<div id="plot"><svg id="chart" role="img" aria-label="Bedtime, last social time and the time between them, per day"></svg><div id="tip"></div></div>
 <p>Scroll to zoom, drag to pan, double-click to see everything. Click a day to find it in the table.</p>
 
 <div id="tableWrap">
@@ -81,6 +83,8 @@ const DAY_MS = 86400000;
 const SERIES = [
   { key: "social_end", name: "Last social", colour: "var(--social)", toggle: "showSocial" },
   { key: "bed", name: "Bedtime", colour: "var(--bed)", toggle: "showBed" },
+  // A length of time, not a time of day: it never shares a panel or a scale.
+  { key: "gap", name: "In between", colour: "var(--gap)", toggle: "showGap", duration: true },
 ];
 const $ = id => document.getElementById(id);
 
@@ -126,37 +130,56 @@ function el(name, attributes, parent = svg) {
 
 const inView = () => days.filter(d => d.n >= view[0] && d.n <= view[1]);
 
-function draw() {
-  svg.textContent = "";
-  const width = svg.clientWidth, series = SERIES.filter(s => $(s.toggle).checked);
-  const panels = stacked && series.length > 1 ? series.map(s => [s]) : [series];
-  const panelHeight = panels.length > 1 ? 210 : 380;
-  const height = TOP + panels.length * panelHeight + (panels.length - 1) * (GUTTER + TOP) + BOTTOM;
-  svg.setAttribute("height", height);
-  const x = n => LEFT + (n - view[0]) / (view[1] - view[0]) * (width - LEFT - RIGHT);
-
-  // One y scale shared by every panel, fitted to what is on screen. Later is higher.
+// A y range in whole steps around what is on screen.
+function scale(series, duration) {
   const values = inView().flatMap(d => series.map(s => d[s.key])).filter(v => v !== null);
   let low = values.length ? Math.floor(Math.min(...values) - 0.5) : 18;
   let high = values.length ? Math.ceil(Math.max(...values) + 0.5) : 28;
-  const step = high - low > 16 ? 3 : high - low > 8 ? 2 : 1;
-  low = Math.floor(low / step) * step;
-  high = Math.ceil(high / step) * step;
+  if (duration) {                       // lengths are measured from zero
+    low = Math.floor(Math.min(0, ...values));
+    high = values.length ? Math.ceil(Math.max(1, ...values)) : 6;
+  }
+  const step = high - low > 16 ? 3 : high - low > 7 ? 2 : 1;
+  return { low: Math.floor(low / step) * step, high: Math.ceil(high / step) * step, step };
+}
+
+function draw() {
+  svg.textContent = "";
+  const width = svg.clientWidth, series = SERIES.filter(s => $(s.toggle).checked);
+  const times = series.filter(s => !s.duration), lengths = series.filter(s => s.duration);
+  const panels = (stacked ? series.map(s => [s]) : [times, lengths]).filter(p => p.length);
+  if (!panels.length) panels.push([]);
+  const heights = panels.map(p =>
+    panels.length === 1 ? 380 : stacked ? 200 : p[0].duration ? 160 : 340);
+  const height = TOP + heights.reduce((a, b) => a + b) + (panels.length - 1) * (GUTTER + TOP) + BOTTOM;
+  svg.setAttribute("height", height);
+  const x = n => LEFT + (n - view[0]) / (view[1] - view[0]) * (width - LEFT - RIGHT);
+  // The time-of-day panels share one scale, so stacked ones stay comparable.
+  const timeScale = scale(times, false), lengthScale = scale(lengths, true);
 
   const clip = el("clipPath", { id: "clip" }, el("defs", {}));
   el("rect", { x: LEFT, y: 0, width: Math.max(0, width - LEFT - RIGHT), height }, clip);
   const perDay = (width - LEFT - RIGHT) / (view[1] - view[0]);
   const radius = Math.max(2, Math.min(4.5, perDay / 2.5));
 
+  let top = TOP;
   panels.forEach((panel, index) => {
-    const top = TOP + index * (panelHeight + GUTTER + TOP);
-    const y = v => top + (high - v) / (high - low) * panelHeight;
-    if (panels.length > 1)
-      el("text", { x: LEFT, y: top - 8, class: "title" }).textContent = panel[0].name;
+    const duration = panel.length > 0 && panel[0].duration;
+    const { low, high, step } = duration ? lengthScale : timeScale;
+    const panelTop = top, panelHeight = heights[index];
+    top += panelHeight + GUTTER + TOP;
+    const y = v => panelTop + (high - v) / (high - low) * panelHeight;
+    if (panels.length > 1 || duration) {
+      const title = duration ? "In between (last social → bedtime)"
+        : panel.length > 1 ? "Time of day" : panel[0].name;
+      el("text", { x: LEFT, y: panelTop - 8, class: "title" }).textContent = title;
+    }
     for (let v = low; v <= high; v += step) {
+      const strong = v === (duration ? 0 : 24);          // zero length, or midnight
       el("line", { x1: LEFT, x2: width - RIGHT, y1: y(v), y2: y(v), stroke: "var(--grid)",
-                   "stroke-width": v === 24 ? 2.5 : 1 });
-      el("text", { x: LEFT - 6, y: y(v) + 4, "text-anchor": "end" }).textContent = clock(v);
+                   "stroke-width": strong ? 2.5 : 1 });
+      el("text", { x: LEFT - 6, y: y(v) + 4, "text-anchor": "end" }).textContent =
+        duration ? v + "h" : clock(v);
     }
     const marks = el("g", { "clip-path": "url(#clip)" });
     for (const s of panel) {

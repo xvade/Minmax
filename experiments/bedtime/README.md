@@ -30,8 +30,11 @@ The page holds your data inside it and makes no network requests.
 
 ## The page
 
-Both series are times of day on one axis (later is higher; 25:00 is 1am).
-**Together** overlays them, **Stacked** puts one above the other. Scroll to zoom,
+Last social and bedtime are times of day (later is higher; 25:00 is 1am).
+**In between** is the hours from last social to bedtime; being a length rather
+than a time, it has its own panel and scale underneath, on the same dates.
+**Together** overlays the two times of day, **Stacked** gives every series its own
+panel. The checkboxes hide any of the three. Scroll to zoom,
 drag to pan, double-click for everything; the 30/90/365-day buttons jump to the
 latest data. The table lists the days currently in view, sorts by any column
 (try *Bedtime* or *In between*), and clicking a day in either place highlights it

@@ -463,6 +463,7 @@ next.
     - [x] Derive bedtime (start of the night's `sleep/night`) and the last time socialising, per *perceived* day (1am is 25:00 on the previous day).
     - [x] View the two series together: a self-contained interactive HTML page.
     - [x] Tests (`tests/test_bedtime.py`), README, screenshots check (light, dark, narrow).
+    - [x] Graph the "in between" time (last social -> bedtime) too (requested by user): its own panel, since it is a duration and not a time of day.
     - [ ] Possible follow-up, only if asked: an actual test of the hunch. The two series are mechanically linked (nobody socialises after going to bed), so a plain correlation would overstate the effect.
     - [ ] Noticed while building it: `api.system_timezone()` returns the machine's *current fixed* UTC offset, so anything converting an old instant with it (the app's day boundaries) is an hour off across a daylight-saving change. The experiment avoids it by using each record's stored offset.
 
