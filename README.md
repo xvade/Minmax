@@ -49,6 +49,14 @@ with `$MINMAX_HOME` or `--home`.
 To back Minmax up, copy that directory. That is the whole procedure, and it is
 one of the reasons SQLite was chosen.
 
+## Experiments
+
+One-off questions about the data live in `experiments/`, outside the app.
+
+- [`experiments/bedtime/`](experiments/bedtime/README.md) — bedtime against the
+  last time socialising, per perceived day (1am counts as 25:00 the day before):
+  `uv run python experiments/bedtime/bedtime.py --home ~/.minmax`
+
 ## Commands
 
 ### `minmax import <file>`

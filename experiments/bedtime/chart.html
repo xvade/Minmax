@@ -1,0 +1,332 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bedtime vs. socialising</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --surface: #ffffff; --text: #191919; --muted: #666666; --grid: #e7e7e7;
+    --button: #f1f1f1; --selected: #fff3c4;
+    --social: #eb6834; --bed: #2a78d6;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --surface: #191919; --text: #efefef; --muted: #9c9c9c; --grid: #333333;
+      --button: #2a2a2a; --selected: #4a4120;
+      --social: #d95926; --bed: #3987e5;
+    }
+  }
+  body { margin: 0 auto; max-width: 1100px; padding: 16px;
+         background: var(--surface); color: var(--text);
+         font: 14px/1.4 system-ui, sans-serif; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  p { margin: 4px 0; color: var(--muted); max-width: 80ch; }
+  #controls { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; margin: 12px 0; }
+  button { font: inherit; color: inherit; background: var(--button); border: 0;
+           border-radius: 4px; padding: 4px 10px; cursor: pointer; }
+  button[aria-pressed="true"] { outline: 2px solid var(--muted); }
+  label { cursor: pointer; }
+  input { accent-color: var(--muted); }
+  .key { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 4px; }
+  #plot { position: relative; user-select: none; }
+  svg { display: block; width: 100%; touch-action: none; cursor: crosshair; }
+  svg text { fill: var(--muted); font-size: 12px; }
+  svg .title { fill: var(--text); font-weight: 600; }
+  #tip { position: absolute; pointer-events: none; display: none; white-space: pre;
+         background: var(--surface); border: 1px solid var(--grid); border-radius: 4px;
+         padding: 6px 8px; box-shadow: 0 2px 8px #0003; }
+  #tableWrap { max-height: 360px; overflow: auto; margin-top: 12px; }
+  table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+  th, td { text-align: left; padding: 3px 12px 3px 0; border-bottom: 1px solid var(--grid); }
+  th { position: sticky; top: 0; background: var(--surface); cursor: pointer; }
+  tbody tr { cursor: pointer; }
+  tr.selected { background: var(--selected); }
+</style>
+</head>
+<body>
+<h1>Bedtime vs. socialising</h1>
+<p id="definitions"></p>
+<p>Read with care: you cannot socialise after going to bed, so late nights leave more room for
+late socialising whatever causes them. The two rising together is not by itself evidence for either
+causing the other.</p>
+
+<div id="controls">
+  <span id="ranges"></span>
+  <span>
+    <button type="button" id="together" aria-pressed="true">Together</button>
+    <button type="button" id="stacked" aria-pressed="false">Stacked</button>
+  </span>
+  <label><input type="checkbox" id="showSocial" checked>
+    <span class="key" style="background: var(--social)"></span>Last social</label>
+  <label><input type="checkbox" id="showBed" checked>
+    <span class="key" style="background: var(--bed)"></span>Bedtime</label>
+  <span id="shown" style="color: var(--muted)"></span>
+</div>
+<div id="plot"><svg id="chart" role="img" aria-label="Bedtime and last social time per day"></svg><div id="tip"></div></div>
+<p>Scroll to zoom, drag to pan, double-click to see everything. Click a day to find it in the table.</p>
+
+<div id="tableWrap">
+  <table>
+    <thead><tr></tr></thead>
+    <tbody></tbody>
+  </table>
+</div>
+
+<script>
+"use strict";
+const DATA = /*DATA*/null;
+const DAY_MS = 86400000;
+const SERIES = [
+  { key: "social_end", name: "Last social", colour: "var(--social)", toggle: "showSocial" },
+  { key: "bed", name: "Bedtime", colour: "var(--bed)", toggle: "showBed" },
+];
+const $ = id => document.getElementById(id);
+
+// Days are whole numbers (UTC, so no daylight-saving drift in the axis).
+const days = DATA.days.map(d => ({
+  ...d,
+  n: Date.parse(d.day + "T00:00:00Z") / DAY_MS,
+  gap: d.bed === null || d.social_end === null ? null : d.bed - d.social_end,
+}));
+const first = days[0].n, last = days[days.length - 1].n;
+let view = [first - 0.5, last + 0.5];
+let selected = null, stacked = false, sortKey = "day", sortDown = true;
+
+const clock = h => {
+  if (h === null) return "—";
+  const total = Math.round(h * 60);
+  return String(Math.floor(total / 60)).padStart(2, "0") + ":" + String(total % 60).padStart(2, "0");
+};
+const span = h => {
+  if (h === null) return "—";
+  const total = Math.round(Math.abs(h) * 60);
+  return (h < 0 ? "−" : "") + Math.floor(total / 60) + "h " + String(total % 60).padStart(2, "0") + "m";
+};
+const dateText = (n, options) =>
+  new Date(n * DAY_MS).toLocaleDateString("en-GB", { timeZone: "UTC", ...options });
+const longDate = n => dateText(n, { weekday: "short", day: "numeric", month: "short", year: "numeric" });
+
+$("definitions").textContent =
+  `Per perceived day: bedtime is when “${DATA.sleepCategory}” starts; last social is when the final ` +
+  `“${DATA.socialCategory}” run ends. Times past midnight keep counting (25:00 = 1am).`;
+
+// ---------------------------------------------------------------- chart
+const svg = $("chart");
+const LEFT = 48, RIGHT = 12, TOP = 22, BOTTOM = 22, GUTTER = 18;
+let geometry = null;
+
+function el(name, attributes, parent = svg) {
+  const node = document.createElementNS("http://www.w3.org/2000/svg", name);
+  for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, value);
+  parent.appendChild(node);
+  return node;
+}
+
+const inView = () => days.filter(d => d.n >= view[0] && d.n <= view[1]);
+
+function draw() {
+  svg.textContent = "";
+  const width = svg.clientWidth, series = SERIES.filter(s => $(s.toggle).checked);
+  const panels = stacked && series.length > 1 ? series.map(s => [s]) : [series];
+  const panelHeight = panels.length > 1 ? 210 : 380;
+  const height = TOP + panels.length * panelHeight + (panels.length - 1) * (GUTTER + TOP) + BOTTOM;
+  svg.setAttribute("height", height);
+  const x = n => LEFT + (n - view[0]) / (view[1] - view[0]) * (width - LEFT - RIGHT);
+
+  // One y scale shared by every panel, fitted to what is on screen. Later is higher.
+  const values = inView().flatMap(d => series.map(s => d[s.key])).filter(v => v !== null);
+  let low = values.length ? Math.floor(Math.min(...values) - 0.5) : 18;
+  let high = values.length ? Math.ceil(Math.max(...values) + 0.5) : 28;
+  const step = high - low > 16 ? 3 : high - low > 8 ? 2 : 1;
+  low = Math.floor(low / step) * step;
+  high = Math.ceil(high / step) * step;
+
+  const clip = el("clipPath", { id: "clip" }, el("defs", {}));
+  el("rect", { x: LEFT, y: 0, width: Math.max(0, width - LEFT - RIGHT), height }, clip);
+  const perDay = (width - LEFT - RIGHT) / (view[1] - view[0]);
+  const radius = Math.max(2, Math.min(4.5, perDay / 2.5));
+
+  panels.forEach((panel, index) => {
+    const top = TOP + index * (panelHeight + GUTTER + TOP);
+    const y = v => top + (high - v) / (high - low) * panelHeight;
+    if (panels.length > 1)
+      el("text", { x: LEFT, y: top - 8, class: "title" }).textContent = panel[0].name;
+    for (let v = low; v <= high; v += step) {
+      el("line", { x1: LEFT, x2: width - RIGHT, y1: y(v), y2: y(v), stroke: "var(--grid)",
+                   "stroke-width": v === 24 ? 2.5 : 1 });
+      el("text", { x: LEFT - 6, y: y(v) + 4, "text-anchor": "end" }).textContent = clock(v);
+    }
+    const marks = el("g", { "clip-path": "url(#clip)" });
+    for (const s of panel) {
+      // The line only joins consecutive days; a missing day stays a visible gap.
+      let path = "", previous = null;
+      for (const d of days) {
+        if (d[s.key] === null) continue;
+        path += (previous !== null && d.n - previous === 1 ? "L" : "M") + x(d.n) + " " + y(d[s.key]);
+        previous = d.n;
+      }
+      el("path", { d: path, fill: "none", stroke: s.colour, "stroke-width": 2,
+                   "stroke-opacity": 0.55 }, marks);
+      for (const d of inView()) {
+        if (d[s.key] === null) continue;
+        el("circle", { cx: x(d.n), cy: y(d[s.key]), r: d === selected ? radius + 2.5 : radius,
+                       fill: s.colour, stroke: d === selected ? "var(--text)" : "var(--surface)",
+                       "stroke-width": d === selected ? 2 : 1 }, marks);
+      }
+    }
+  });
+
+  // Date ticks: as many as fit. Long ranges tick on the 1st of a month, so that
+  // no month label repeats; short ones tick on whole days.
+  const room = Math.max(1, Math.floor((width - LEFT) / 90));
+  const long = view[1] - view[0] > 120;
+  let ticks = [];
+  if (long) {
+    for (let n = Math.ceil(view[0]); n <= view[1]; n++)
+      if (new Date(n * DAY_MS).getUTCDate() === 1) ticks.push(n);
+    const every = Math.ceil(ticks.length / room);
+    ticks = ticks.filter((_, i) => i % every === 0);
+  } else {
+    const every = Math.max(1, Math.ceil((view[1] - view[0]) / room));
+    for (let n = Math.ceil(view[0] / every) * every; n <= view[1]; n += every) ticks.push(n);
+  }
+  for (const n of ticks) {
+    el("text", { x: x(n), y: height - 6, "text-anchor": "middle" }).textContent =
+      dateText(n, long ? { month: "short", year: "numeric" } : { day: "numeric", month: "short" });
+  }
+
+  const cross = el("line", { y1: TOP, y2: height - BOTTOM, stroke: "var(--muted)",
+                             "stroke-dasharray": "3 3", visibility: "hidden" });
+  geometry = { x, cross, width };
+}
+
+const dayAt = event => {
+  const box = svg.getBoundingClientRect();
+  return view[0] + (event.clientX - box.left - LEFT) / (geometry.width - LEFT - RIGHT) * (view[1] - view[0]);
+};
+function nearest(event) {
+  const at = dayAt(event);
+  return inView().reduce((best, d) => !best || Math.abs(d.n - at) < Math.abs(best.n - at) ? d : best, null);
+}
+
+function setView(from, to) {
+  // At least a week, never wider than the data.
+  const full = last - first + 1;
+  const size = Math.min(full, Math.max(Math.min(7, full), to - from));
+  const start = Math.min(Math.max(from, first - 0.5), last + 0.5 - size);
+  view = [start, start + size];
+  refresh();
+}
+
+let drag = null;
+svg.addEventListener("wheel", event => {
+  event.preventDefault();
+  if (Math.abs(event.deltaX) > Math.abs(event.deltaY)) {          // trackpad swipe
+    const shift = event.deltaX / (geometry.width - LEFT - RIGHT) * (view[1] - view[0]);
+    return setView(view[0] + shift, view[1] + shift);
+  }
+  const at = dayAt(event), factor = Math.exp(event.deltaY * 0.002);
+  setView(at - (at - view[0]) * factor, at + (view[1] - at) * factor);
+}, { passive: false });
+svg.addEventListener("pointerdown", event => {
+  drag = { x: event.clientX, view: [...view], moved: false };
+  svg.setPointerCapture(event.pointerId);
+});
+svg.addEventListener("pointermove", event => {
+  if (drag) {
+    const shift = (drag.x - event.clientX) / (geometry.width - LEFT - RIGHT) * (drag.view[1] - drag.view[0]);
+    if (Math.abs(drag.x - event.clientX) > 3) drag.moved = true;
+    if (drag.moved) { $("tip").style.display = "none"; setView(drag.view[0] + shift, drag.view[1] + shift); }
+    return;
+  }
+  const d = nearest(event), tip = $("tip");
+  if (!d) { tip.style.display = "none"; return; }
+  geometry.cross.setAttribute("x1", geometry.x(d.n));
+  geometry.cross.setAttribute("x2", geometry.x(d.n));
+  geometry.cross.setAttribute("visibility", "visible");
+  tip.textContent = `${longDate(d.n)}\n` +
+    `Last social  ${clock(d.social_end)}${d.social_category ? "  " + d.social_category : ""}\n` +
+    `Bedtime      ${clock(d.bed)}\n` +
+    `In between   ${span(d.gap)}`;
+  tip.style.display = "block";
+  const left = geometry.x(d.n) + 12;
+  tip.style.left = (left + tip.offsetWidth > geometry.width ? left - tip.offsetWidth - 24 : left) + "px";
+  tip.style.top = "30px";
+});
+svg.addEventListener("pointerup", event => {
+  if (drag && !drag.moved) select(nearest(event), true);
+  drag = null;
+});
+svg.addEventListener("pointercancel", () => { drag = null; });
+svg.addEventListener("pointerleave", () => {
+  $("tip").style.display = "none";
+  geometry.cross.setAttribute("visibility", "hidden");
+});
+svg.addEventListener("dblclick", () => setView(first - 0.5, last + 0.5));
+
+// ---------------------------------------------------------------- table
+const COLUMNS = [
+  ["day", "Day", d => longDate(d.n)],
+  ["social_end", "Last social", d => clock(d.social_end)],
+  ["bed", "Bedtime", d => clock(d.bed)],
+  ["gap", "In between", d => span(d.gap)],
+  ["social_category", "Social category", d => d.social_category ?? "—"],
+];
+
+function table() {
+  const head = document.querySelector("thead tr");
+  head.textContent = "";
+  for (const [key, title] of COLUMNS) {
+    const th = head.appendChild(document.createElement("th"));
+    th.textContent = title + (key === sortKey ? (sortDown ? " ▼" : " ▲") : "");
+    th.onclick = () => { sortDown = key === sortKey ? !sortDown : true; sortKey = key; table(); };
+  }
+  const rows = inView().sort((a, b) => {
+    const [u, v] = [a[sortKey], b[sortKey]];
+    if (u === null || v === null) return (u === null) - (v === null);   // blanks last
+    return (u < v ? -1 : u > v ? 1 : 0) * (sortDown ? -1 : 1);
+  });
+  const body = document.querySelector("tbody");
+  body.textContent = "";
+  for (const d of rows) {
+    const tr = body.appendChild(document.createElement("tr"));
+    if (d === selected) tr.className = "selected";
+    for (const [, , format] of COLUMNS)
+      tr.appendChild(document.createElement("td")).textContent = format(d);
+    tr.onclick = () => select(d, false);
+  }
+  $("shown").textContent = `${rows.length} of ${days.length} days`;
+}
+
+function select(day, scrollTable) {
+  selected = day;
+  refresh();
+  const row = document.querySelector("tr.selected");
+  if (scrollTable && row) row.scrollIntoView({ block: "nearest" });
+}
+
+function refresh() { draw(); table(); }
+
+// ---------------------------------------------------------------- controls
+for (const [text, length] of [["30 days", 30], ["90 days", 90], ["1 year", 365], ["All", null]]) {
+  const button = $("ranges").appendChild(document.createElement("button"));
+  button.type = "button";
+  button.textContent = text;
+  button.onclick = () => setView(length ? last + 0.5 - length : first - 0.5, last + 0.5);
+}
+for (const id of ["together", "stacked"]) {
+  $(id).onclick = () => {
+    stacked = id === "stacked";
+    $("together").setAttribute("aria-pressed", !stacked);
+    $("stacked").setAttribute("aria-pressed", stacked);
+    draw();
+  };
+}
+for (const s of SERIES) $(s.toggle).onchange = draw;
+window.addEventListener("resize", draw);
+setView(last + 0.5 - 90, last + 0.5);
+</script>
+</body>
+</html>

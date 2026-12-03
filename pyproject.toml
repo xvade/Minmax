@@ -45,6 +45,8 @@ packages = ["src/minmax"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# Throwaway experiments are not part of the package but are still tested.
+pythonpath = ["experiments/bedtime"]
 addopts = "-q"
 
 [tool.ruff]

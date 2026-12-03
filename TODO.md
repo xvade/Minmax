@@ -459,6 +459,13 @@ next.
       jump to that pair's categories on the day/trends screens; anything
       beyond a tooltip for a row's caveats (a fuller detail panel, mirroring
       `RecordInspector`, if caveats ever grow longer than a sentence or two).
+  - [x] Hypothesis exploration (requested by user 2026-12-03): "socialising late in the day keeps me up later". A deliberately hacky, isolated tool in `experiments/bedtime/`, not part of the app. Built and tested on synthetic data only -- the user's real data was not read.
+    - [x] Derive bedtime (start of the night's `sleep/night`) and the last time socialising, per *perceived* day (1am is 25:00 on the previous day).
+    - [x] View the two series together: a self-contained interactive HTML page.
+    - [x] Tests (`tests/test_bedtime.py`), README, screenshots check (light, dark, narrow).
+    - [ ] Possible follow-up, only if asked: an actual test of the hunch. The two series are mechanically linked (nobody socialises after going to bed), so a plain correlation would overstate the effect.
+    - [ ] Noticed while building it: `api.system_timezone()` returns the machine's *current fixed* UTC offset, so anything converting an old instant with it (the app's day boundaries) is an hour off across a daylight-saving change. The experiment avoids it by using each record's stored offset.
+
 - [x] Build the generic interval-declaration path: a second Timecard-*shaped*
       custom stream (start + end column, no code) declarable through
       `minmax stream add --kind interval` and the GUI's "New stream" dialog,

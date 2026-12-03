@@ -22,3 +22,6 @@ build/
 *.db
 *.db-wal
 *.db-shm
+
+# Pages written by experiments/ hold personal data (they default to $MINMAX_HOME).
+bedtime.html
