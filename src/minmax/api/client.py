@@ -23,11 +23,11 @@ rather than in the UI, so a second client renders the same data identically.
 from __future__ import annotations
 
 import csv
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta, tzinfo
 from pathlib import Path
-from typing import Protocol, runtime_checkable
+from typing import Protocol, TypeVar, runtime_checkable
 
 from minmax.analysis.correlate import correlate as run_correlate
 from minmax.analysis.models import Skipped
@@ -70,8 +70,15 @@ from minmax.ingest import (
 )
 from minmax.storage.repository import OverlapError, Repository
 
+#: The only stream :meth:`MinmaxClient.set_course_first` applies to: the
+#: ``school/<category>/<course>`` shape is how that tracker's timers are filed.
+COURSE_FIRST_STREAM = "timecard"
+
+COURSE_ROOT = paths.COURSE_ROOT
+
 __all__ = [
     "AUTO_INTERVAL",
+    "COURSE_ROOT",
     "DAILY_INTERVAL",
     "MAX_INTERVAL_COUNT",
     "Aggregate",
@@ -181,6 +188,13 @@ class StreamSummary:
     """The path :meth:`MinmaxClient.set_auto_fetch` last remembered, if any."""
     watch_enabled: bool = False
     """Whether this stream is re-imported from ``watch_path`` once a minute."""
+
+    offers_course_first: bool = False
+    """Whether :meth:`MinmaxClient.set_course_first` applies to this stream, so
+    a UI knows when to show the option."""
+
+    course_first: bool = False
+    """Whether school paths are currently being shown course-first."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -681,8 +695,26 @@ class MinmaxClient(Protocol):
         the chart can draw). See :attr:`TrendsView.metric_options` for the
         full set a caller can offer without guessing."""
 
-    def category_paths(self, stream_key: str) -> list[str]:
-        """Every category path in the stream, sorted -- for filter completion."""
+    def category_paths(self, stream_key: str, *, as_stored: bool = False) -> list[str]:
+        """Every category path in the stream, sorted -- for filter completion.
+
+        Paths come back as the stream is being shown (see
+        :meth:`set_course_first`), which is what a ``prefix`` argument expects.
+        ``as_stored=True`` gives them as imported instead, which is what
+        :meth:`create_view` matches against.
+        """
+
+    def set_course_first(self, stream_key: str, enabled: bool) -> None:
+        """Show ``school/<category>/<course>`` as ``school/<course>/<category>``.
+
+        Remembered across sessions, and applied to every read of the stream
+        that carries category paths: records, totals, trends, and
+        :meth:`category_paths`, including the meaning of their ``prefix``
+        argument. Nothing stored is renamed, and saved views keep matching the
+        imported paths. Raises ``LookupError`` for an unknown stream and
+        ``ValueError`` for one other than the timetracking stream. Takes effect
+        on the next read.
+        """
 
     def set_series_colour(
         self, stream_key: str, category_path: str, choice: ColourChoice | None
@@ -883,6 +915,8 @@ class InProcessClient:
                     last_day=last_day,
                     watch_path=stream.watch_path,
                     watch_enabled=stream.watch_enabled,
+                    offers_course_first=_offers_course_first(stream),
+                    course_first=stream.course_first,
                 )
             )
         return summaries
@@ -936,16 +970,12 @@ class InProcessClient:
             totals = _event_slices(counts, swatches, total_count)
             tracked = total_count
         else:
-            intervals = self._repository.intervals_in_range(
-                stream.id, start_epoch, end_epoch, path_prefix=prefix
-            )
+            intervals = self._intervals(stream, start_epoch, end_epoch, prefix)
             if mask is not None:
                 intervals = _clip_intervals_to_mask(intervals, mask)
                 interval_totals = _totals_from_clipped(intervals, start_epoch, end_epoch)
             else:
-                interval_totals = self._repository.totals_by_category(
-                    stream.id, start_epoch, end_epoch, path_prefix=prefix
-                )
+                interval_totals = self._category_totals(stream, start_epoch, end_epoch, prefix)
             swatches = self._swatches_for(
                 stream.id, (item.category_path for item in interval_totals)
             )
@@ -1006,9 +1036,7 @@ class InProcessClient:
             swatches = self._swatches_for(stream.id, (item.category_path for item in events))
             records = self._events(events, swatches)
         else:
-            intervals = self._repository.intervals_in_range(
-                stream.id, start_epoch, end_epoch, path_prefix=prefix
-            )
+            intervals = self._intervals(stream, start_epoch, end_epoch, prefix)
             if mask is not None:
                 intervals = _clip_intervals_to_mask(intervals, mask)
             # One swatch lookup for the whole window: the colours must not
@@ -1035,8 +1063,8 @@ class InProcessClient:
                 if mask is not None:
                     day_interval_totals = _totals_from_clipped(intervals, bounds[0], bounds[1])
                 else:
-                    day_interval_totals = self._repository.totals_by_category(
-                        stream.id, bounds[0], bounds[1], path_prefix=prefix
+                    day_interval_totals = self._category_totals(
+                        stream, bounds[0], bounds[1], prefix
                     )
                 tracked = sum(total.seconds for total in day_interval_totals)
                 day_totals = _slices(day_interval_totals, swatches, tracked)
@@ -1103,18 +1131,14 @@ class InProcessClient:
             grand = sum(total.record_count for total in counts)
             slices = _event_slices(counts, swatches, grand)
         elif mask is not None:
-            intervals = self._repository.intervals_in_range(
-                stream.id, start_epoch, end_epoch, path_prefix=prefix
-            )
+            intervals = self._intervals(stream, start_epoch, end_epoch, prefix)
             intervals = _clip_intervals_to_mask(intervals, mask)
             totals = _totals_from_clipped(intervals, start_epoch, end_epoch)
             swatches = self._swatches_for(stream.id, (total.category_path for total in totals))
             grand = sum(total.seconds for total in totals)
             slices = _slices(totals, swatches, grand)
         else:
-            totals = self._repository.totals_by_category(
-                stream.id, start_epoch, end_epoch, path_prefix=prefix
-            )
+            totals = self._category_totals(stream, start_epoch, end_epoch, prefix)
             swatches = self._swatches_for(stream.id, (total.category_path for total in totals))
             grand = sum(total.seconds for total in totals)
             slices = _slices(totals, swatches, grand)
@@ -1244,19 +1268,27 @@ class InProcessClient:
                     path_prefix=prefix,
                 )
             elif mask is not None:
-                rows = self._repository.masked_daily_totals_by_category(
-                    stream_id,
-                    mask,
-                    start_bucket=first_day.isoformat(),
-                    end_bucket=last_day.isoformat(),
-                    path_prefix=prefix,
+                rows = _read_regrouped(
+                    stream,
+                    prefix,
+                    lambda stored: self._repository.masked_daily_totals_by_category(
+                        stream_id,
+                        mask,
+                        start_bucket=first_day.isoformat(),
+                        end_bucket=last_day.isoformat(),
+                        path_prefix=stored,
+                    ),
                 )
             else:
-                rows = self._repository.daily_totals_by_category(
-                    stream_id,
-                    start_bucket=first_day.isoformat(),
-                    end_bucket=last_day.isoformat(),
-                    path_prefix=prefix,
+                rows = _read_regrouped(
+                    stream,
+                    prefix,
+                    lambda stored: self._repository.daily_totals_by_category(
+                        stream_id,
+                        start_bucket=first_day.isoformat(),
+                        end_bucket=last_day.isoformat(),
+                        path_prefix=stored,
+                    ),
                 )
             for row in rows:
                 index = column_of.get(row.bucket)
@@ -1334,9 +1366,20 @@ class InProcessClient:
             metric_options=metric_options,
         )
 
-    def category_paths(self, stream_key: str) -> list[str]:
-        stream_id = self._stream_id(stream_key)
-        return sorted(category.path for category in self._repository.list_categories(stream_id))
+    def category_paths(self, stream_key: str, *, as_stored: bool = False) -> list[str]:
+        stream = self._require_stream(stream_key)
+        assert stream.id is not None
+        found = [category.path for category in self._repository.list_categories(stream.id)]
+        if stream.course_first and not as_stored:
+            found = [paths.course_first(path) for path in found]
+        return sorted(found)
+
+    def set_course_first(self, stream_key: str, enabled: bool) -> None:
+        stream = self._require_stream(stream_key)
+        assert stream.id is not None
+        if not _offers_course_first(stream):
+            raise ValueError(f"course-first grouping does not apply to stream {stream_key!r}")
+        self._repository.set_stream_course_first(stream.id, enabled)
 
     def set_series_colour(
         self, stream_key: str, category_path: str, choice: ColourChoice | None
@@ -1600,11 +1643,6 @@ class InProcessClient:
 
     # -- internals -------------------------------------------------------
 
-    def _stream_id(self, stream_key: str) -> int:
-        stream = self._require_stream(stream_key)
-        assert stream.id is not None
-        return stream.id
-
     def _require_stream(self, stream_key: str) -> Stream:
         """The stream, with its kind -- what ``day``/``window``/``range_totals``/
         ``trends`` all need to decide which observation table to read."""
@@ -1612,6 +1650,34 @@ class InProcessClient:
         if stream is None or stream.id is None:
             raise LookupError(f"no stream {stream_key!r}")
         return stream
+
+    def _intervals(
+        self, stream: Stream, start_epoch: int, end_epoch: int, prefix: str | None
+    ) -> list[StoredInterval]:
+        """``Repository.intervals_in_range``, with paths as the stream is shown."""
+        stream_id = stream.id
+        assert stream_id is not None
+        return _read_regrouped(
+            stream,
+            prefix,
+            lambda stored: self._repository.intervals_in_range(
+                stream_id, start_epoch, end_epoch, path_prefix=stored
+            ),
+        )
+
+    def _category_totals(
+        self, stream: Stream, start_epoch: int, end_epoch: int, prefix: str | None
+    ) -> list[CategoryTotal]:
+        """``Repository.totals_by_category``, with paths as the stream is shown."""
+        stream_id = stream.id
+        assert stream_id is not None
+        return _read_regrouped(
+            stream,
+            prefix,
+            lambda stored: self._repository.totals_by_category(
+                stream_id, start_epoch, end_epoch, path_prefix=stored
+            ),
+        )
 
     def _local_date(self, epoch_seconds: int) -> date:
         return datetime.fromtimestamp(epoch_seconds, tz=self._tz).date()
@@ -1835,6 +1901,46 @@ class InProcessClient:
         resolved = {key: choice.swatch() for key, choice in picked.items()}
         resolved.update({key: swatch_for_slot(slots[key]) for key in auto})
         return resolved
+
+
+def _offers_course_first(stream: Stream) -> bool:
+    return stream.key == COURSE_FIRST_STREAM and stream.kind is StreamKind.INTERVAL
+
+
+_Row = TypeVar("_Row", StoredInterval, CategoryTotal, DailyCategoryTotal)
+
+
+def _read_regrouped(
+    stream: Stream, prefix: str | None, query: Callable[[str | None], list[_Row]]
+) -> list[_Row]:
+    """Run a category-bearing read, applying the stream's course-first setting.
+
+    ``query`` takes a *stored* path prefix. ``prefix`` is a *shown* one, and the
+    two differ under the school branch: ``school/CS101`` as shown is
+    ``school/<anything>/CS101`` as stored, which no single stored prefix can
+    express. So a prefix inside that branch reads the whole branch, and is
+    matched after the paths have been swapped. Every other prefix means the same
+    either way and is left to the database.
+    """
+    if not stream.course_first:
+        return query(prefix)
+
+    inside = prefix is not None and paths.top_level(prefix) == paths.COURSE_ROOT
+    rows = [_regroup(row) for row in query(paths.COURSE_ROOT if inside else prefix)]
+    if prefix is None:
+        return rows
+    return [row for row in rows if paths.is_descendant(row.category_path, prefix)]
+
+
+def _regroup(row: _Row) -> _Row:
+    """A copy of ``row`` carrying course-first paths."""
+    shown = paths.course_first(row.category_path)
+    if isinstance(row, StoredInterval):
+        # Both paths, or the record would claim to have been refiled since.
+        return replace(
+            row, category_path=shown, recorded_path=paths.course_first(row.recorded_path)
+        )
+    return replace(row, category_path=shown)
 
 
 def _metric_options(

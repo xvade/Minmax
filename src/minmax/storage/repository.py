@@ -198,6 +198,16 @@ class Repository:
             conn.execute("DELETE FROM stream WHERE id = ?", (stream.id,))
         return stream
 
+    def set_stream_course_first(self, stream_id: int, enabled: bool) -> None:
+        """Remember how a reader wants a stream's school paths shown.
+
+        Only the preference is stored; no category is renamed.
+        """
+        with transaction(self._conn) as conn:
+            conn.execute(
+                "UPDATE stream SET course_first = ? WHERE id = ?", (int(enabled), stream_id)
+            )
+
     def set_stream_watch(self, stream_id: int, *, path: str | None, enabled: bool) -> None:
         """Turn a stream's per-minute auto-fetch on or off.
 
@@ -1412,6 +1422,7 @@ def _stream_from_row(row: sqlite3.Row) -> Stream:
         exclusive=bool(row["exclusive"]),
         watch_path=row["watch_path"],
         watch_enabled=bool(row["watch_enabled"]),
+        course_first=bool(row["course_first"]),
     )
 
 

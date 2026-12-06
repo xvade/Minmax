@@ -85,6 +85,10 @@ class Stream:
     ``watch_enabled``. Remembered per stream so auto-fetch survives a
     restart; see ``docs/architecture.md`` §6.2."""
     watch_enabled: bool = False
+    course_first: bool = False
+    """Show ``school/<category>/<course>`` as ``school/<course>/<category>``
+    (see :func:`~minmax.core.paths.course_first`). A display preference:
+    stored category paths are never rewritten."""
 
 
 @dataclass(frozen=True, slots=True)

@@ -13,9 +13,11 @@ cost is that renaming a branch re-paths its descendants -- acceptable, and rare.
 from __future__ import annotations
 
 __all__ = [
+    "COURSE_ROOT",
     "SEPARATOR",
     "ancestors",
     "components",
+    "course_first",
     "is_descendant",
     "leaf",
     "normalize",
@@ -23,6 +25,9 @@ __all__ = [
 ]
 
 SEPARATOR = "/"
+
+#: The one branch whose two levels below the root can be viewed swapped.
+COURSE_ROOT = "school"
 
 
 def normalize(raw: str) -> str:
@@ -83,3 +88,21 @@ def is_descendant(path: str, prefix: str, *, include_self: bool = True) -> bool:
     if not include_self and len(path_parts) == len(prefix_parts):
         return False
     return path_parts[: len(prefix_parts)] == prefix_parts
+
+
+def course_first(path: str) -> str:
+    """``school/<category>/<course>`` read as ``school/<course>/<category>``.
+
+    Swaps the second and third components under :data:`COURSE_ROOT` and keeps
+    anything deeper where it is. Every other path is returned unchanged,
+    including ``school/<something>`` with no third component: there is nothing
+    to swap it with, and inventing a placeholder level would add a category the
+    reader never tracked.
+
+    The swap preserves depth and is its own inverse, so two different paths can
+    never be turned into the same one.
+    """
+    parts = components(path)
+    if len(parts) >= 3 and parts[0] == COURSE_ROOT:
+        parts[1], parts[2] = parts[2], parts[1]
+    return SEPARATOR.join(parts)

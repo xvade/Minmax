@@ -7,6 +7,7 @@ keeps a future web client from requiring backend changes.
 
 from minmax.api.client import (
     AUTO_INTERVAL,
+    COURSE_ROOT,
     DAILY_INTERVAL,
     MAX_INTERVAL_COUNT,
     Aggregate,
@@ -43,6 +44,7 @@ from minmax.ingest import validate_declaration
 
 __all__ = [
     "AUTO_INTERVAL",
+    "COURSE_ROOT",
     "DAILY_INTERVAL",
     "MAX_INTERVAL_COUNT",
     "PALETTE",

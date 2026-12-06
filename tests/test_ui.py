@@ -2755,3 +2755,91 @@ class TestBackgroundImport:
 
         assert not window._imports.busy
         assert window._client.bounds("timecard") == (date(2026, 6, 5), date(2026, 6, 7))
+
+
+class TestSchoolByCourse:
+    """The "School by course" toggle: shown for Timecard only, and every screen
+    follows it. The swap itself is covered in ``tests/test_course_first.py``."""
+
+    @pytest.fixture
+    def school_window(
+        self, qt_app: QApplication, repository: Repository, home: Path, tmp_path: Path
+    ) -> MainWindow:
+        source = tmp_path / "school.csv"
+        source.write_text(
+            "run_id,timer_id,timer_name,started_at,stopped_at,duration_seconds\n"
+            "a,1,school/homework/CS101,2026-06-01T08:00:00+00:00,2026-06-01T09:00:00+00:00,3600\n"
+            "b,2,school/lecture/CS101,2026-06-01T09:00:00+00:00,2026-06-01T10:00:00+00:00,3600\n"
+        )
+        run_import(repository, TimecardCsvImporter(), source, home=home)
+        return MainWindow(InProcessClient(repository, timezone=UTC, home=home))
+
+    @staticmethod
+    def labels(window: MainWindow) -> set[str]:
+        view = window.day_screen.pane.timeline.window_view
+        assert view is not None
+        return {record.recorded_path for record in view.records}
+
+    def test_checkbox_swaps_the_timeline_and_back(self, school_window: MainWindow) -> None:
+        box = school_window._course_first_checkbox
+        assert not box.isHidden() and not box.isChecked()
+
+        box.setChecked(True)
+        assert self.labels(school_window) == {"school/CS101/homework", "school/CS101/lecture"}
+
+        box.setChecked(False)
+        assert self.labels(school_window) == {"school/homework/CS101", "school/lecture/CS101"}
+
+    def test_shortcut_action_keeps_the_checkbox_in_step(self, school_window: MainWindow) -> None:
+        school_window.toggle_course_first()
+        assert school_window._course_first_checkbox.isChecked()
+        school_window.toggle_course_first()
+        assert not school_window._course_first_checkbox.isChecked()
+
+    def test_trends_focus_on_school_survives_and_resplits(self, school_window: MainWindow) -> None:
+        trends = school_window._trends_screen
+        trends.push_focus("school")
+        school_window.toggle_course_first()
+        assert trends.prefix == "school"
+        assert {s.label for s in trends._view.series} == {"school/CS101"}
+
+    def test_filters_naming_the_old_shape_are_dropped(self, school_window: MainWindow) -> None:
+        day, trends = school_window.day_screen, school_window._trends_screen
+        day.set_prefix("school/homework")
+        trends.push_focus("school")
+        trends.push_focus("school/homework")
+
+        school_window.toggle_course_first()
+
+        assert day.prefix is None
+        assert trends.prefix == "school"
+        assert self.labels(school_window)
+
+    def test_hidden_for_other_streams(self, school_window: MainWindow) -> None:
+        school_window._client.create_stream("calendar", "Calendar", StreamKind.INTERVAL)
+        school_window.set_stream("calendar")
+        assert school_window._course_first_checkbox.isHidden()
+        school_window.toggle_course_first()  # a no-op there, not an error
+
+        school_window.set_stream("timecard")
+        assert not school_window._course_first_checkbox.isHidden()
+
+    def test_new_view_dialog_is_offered_stored_paths(
+        self, school_window: MainWindow, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from minmax.ui import main_window
+
+        offered: list[str] = []
+
+        class Recorder:
+            def __init__(self, *args: object, category_paths: object, **kwargs: object) -> None:
+                offered.extend(category_paths("timecard"))  # type: ignore[operator]
+
+            def exec(self) -> int:
+                return 0
+
+        monkeypatch.setattr(main_window, "NewViewDialog", Recorder)
+        school_window.toggle_course_first()
+        school_window.prompt_for_new_view()
+
+        assert offered == ["school/homework/CS101", "school/lecture/CS101"]

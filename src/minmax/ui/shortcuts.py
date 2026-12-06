@@ -105,6 +105,13 @@ ACTIONS: tuple[Action, ...] = (
         "Ctrl+Shift+Backspace",
         "Permanently delete the current view",
     ),
+    Action(
+        GLOBAL,
+        "toggle_course_first",
+        "School by course",
+        "C",
+        "Show school/<category>/<course> as school/<course>/<category>",
+    ),
     Action(DAY, "show_previous_day", "Previous day", "Left", "Move back one day"),
     Action(DAY, "show_next_day", "Next day", "Right", "Move forward one day"),
     Action(DAY, "show_today", "Today", "T", "Jump to today"),

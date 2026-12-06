@@ -76,6 +76,11 @@ next.
     - [ ] A custom colour is one hex for both light and dark surfaces, so it can have poor contrast on one of them; nothing warns about it.
     - [ ] Colours picked by hand are not yet shown differently from auto ones in the legend (the picker marks the current choice, the legend row does not).
     - [ ] Not run on a real display: the picker is a `Qt.Popup` window, and the offscreen platform cannot show whether it positions and dismisses correctly on macOS (including the Custom… dialog, which opens after the popup hides itself). **Needs a human at a screen.**
+  - [x] Option to view `school/<category>/<course>` as `school/<course>/<category>`, for the Timecard stream only. Display only: stored paths never change. Requested by user 2026-12-05.
+    - [x] `core/paths.py` swap, remembered per stream (migration `0009`), applied in `api` to every path-bearing read.
+    - [x] UI toggle ("School by course" checkbox, `C`).
+    - [x] Tests (`tests/test_course_first.py`, `TestSchoolByCourse`), screenshots on invented data, README and `docs/architecture.md` D11.
+    - [ ] Not covered, only if asked: the CLI shows stored paths; a saved view cannot select one whole course (it matches stored paths).
   - [ ] Confirm dark mode on a real display. It has been verified offscreen with a forced dark palette (chrome, day rules, date chips, and the inspector all follow; category colours hold up), but never seen under the actual macOS dark appearance. **This one needs a human at a screen.**
   - [ ] Unify the two ways of narrowing what is shown: the day screen has a path-prefix filter, the trends screen has a drill-down focus stack. They mean the same thing and should probably be one concept that survives switching screens.
   - [ ] The Shortcuts dialog captures single key sequences only (`setMaximumSequenceLength(1)`). Chords such as `Ctrl+K, Ctrl+S` are rejected rather than stored; decide whether they are worth supporting before the action list grows.

@@ -422,6 +422,27 @@ Deleting a stream that a view was built from deletes the view along with it;
 if that view was the active one, the window falls back to "All data" rather
 than being left pointing at something that no longer exists.
 
+#### School by course
+
+Timecard timers filed as `school/<category>/<course>` can be shown as
+`school/<course>/<category>`: tick **School by course** in the top bar, or
+press `C`. The timeline, totals, inspector, filter, and trends chart all
+follow, so focusing `school` on the trends screen splits it by course, and
+focusing a course splits that by category. The choice is remembered.
+
+- Only the `school` branch of the Timecard stream is affected, and the option is
+  hidden on other streams.
+- Anything deeper stays put: `school/homework/CS101/essay` reads as
+  `school/CS101/homework/essay`.
+- A two-part path such as `school/admin` has nothing to swap, so it is unchanged
+  and sits alongside the courses.
+- It changes only what the app shows. Stored data, the command line, and saved
+  views keep the imported paths; the *New view* dialog lists those too.
+- Switching drops a filter or focus below `school`, since it named a path in
+  the other shape.
+- A colour picked for a series below `school` belongs to that path, so each
+  arrangement keeps its own picks.
+
 #### The timeline
 
 Modelled on Timecard's history screen: blocks sized to their real duration so
@@ -576,7 +597,7 @@ them.
 
 `1`, `2`, and `3` switch screens, `?` shows the list, `Ctrl`+`I` imports a
 file, `Ctrl`+`K` switches streams, and `Ctrl`+`N` declares a new one — all
-anywhere. `V` switches views, `Ctrl`+`Shift`+`N` declares a new one, and
+anywhere. `C` toggles [School by course](#school-by-course). `V` switches views, `Ctrl`+`Shift`+`N` declares a new one, and
 `Ctrl`+`Shift`+`Backspace` deletes whichever is active; see
 [Views](#views). The same key means different things on each screen because
 actions are scoped to the screen that owns them: `R` re-runs the sweep on the

@@ -237,6 +237,9 @@ The schema is organised around the three stream kinds:
 - `group_color` / `series_colour` — the automatic palette slot each top-level
   group is born with, and the colour the user picked by hand over it (migration
   `0008`; no row means Auto). See [D10](#d10--manual-series-colours-stored-apart-from-the-auto-assignment).
+- `stream.course_first` — whether to show the stream's school paths
+  course-first (migration `0009`). See
+  [D11](#d11--course-first-school-paths-a-rewrite-at-read-time).
 - `import_run` — provenance: which file (by SHA-256), when, how many rows
   inserted/skipped. Every observation row carries its `import_run_id`, which is
   what makes an import reversible.
@@ -1110,3 +1113,31 @@ need invalidating on every pick and every scroll).
 someone in practice — the fix is to resolve the day screen over the chart's
 group set, which means the client needs a notion of "the groups that matter in
 this stream" it does not have today.
+
+### D11 — Course-first school paths: a rewrite at read time
+
+Timecard files school timers as `school/<category>/<course>`; the user also
+wants to read them as `school/<course>/<category>` (requested 2026-12-05).
+
+**The swap is applied by `api` as rows are read** (`core/paths.course_first`,
+`api/client.py`'s `_read_regrouped`), switched by a per-stream flag. Category
+rows, rollups, and `recorded_path` keep the imported paths, so the choice is
+free to reverse, and a re-import still matches. The swap preserves depth and is
+its own inverse, so two categories can never merge.
+
+A `prefix` argument refers to shown paths. `school/CS101` is
+`school/*/CS101` as stored, which one stored prefix cannot express, so a prefix
+inside the school branch reads the whole branch and filters after the rewrite.
+
+Deliberately narrow, as asked: one root (`school`), one stream (`timecard`).
+Not rewritten: the CLI, saved views' definitions (they match stored paths, so
+there is no way to define a view of one whole course), and the correlation
+engine, which only looks at top-level groups.
+
+*Rejected:* renaming categories or storing a second path (a display choice would
+become a data migration); rewriting in `ui/` (grouping, drill-down, and prefix
+filtering all happen behind the client).
+
+*Revisit if:* a second branch or stream wants reordering (generalise to a stored
+level order), or views over a whole course are wanted (a view would need to
+match several stored paths).

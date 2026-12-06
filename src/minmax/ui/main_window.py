@@ -19,6 +19,7 @@ Nothing here imports ``storage`` or ``ingest`` -- only
 from __future__ import annotations
 
 from datetime import date, datetime, timedelta
+from functools import partial
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QTimer, Signal
@@ -50,6 +51,7 @@ from PySide6.QtWidgets import (
 )
 
 from minmax.api import (
+    COURSE_ROOT,
     Aggregate,
     ColourChoice,
     CorrelationsView,
@@ -198,6 +200,11 @@ def _outcome_of(result: ImportResult) -> ImportOutcome:
         stream_key=result.job.stream_key,
         error=str(result.error),
     )
+
+
+def _below_course_root(path: str | None) -> bool:
+    """Whether ``path`` is one that the course-first setting renames."""
+    return path is not None and path.startswith(f"{COURSE_ROOT}/")
 
 
 class DayScreen(_ShortcutHost):
@@ -467,6 +474,17 @@ class DayScreen(_ShortcutHost):
         self._prefix = prefix
         self.clear_selection()
         self._reload_around(self.day)
+
+    def regroup(self) -> None:
+        """Re-read after the stream's school paths changed shape.
+
+        A filter below ``school`` names a path in the old shape, so it is
+        dropped; the selection goes too, since the inspector shows its path.
+        """
+        if _below_course_root(self._prefix):
+            self._prefix = None
+        self.clear_selection()
+        self.refresh()
 
     def set_view(self, view_key: str | None) -> None:
         """Restrict (or stop restricting) the timeline to a saved view.
@@ -848,6 +866,15 @@ class TrendsScreen(_ShortcutHost):
         self._aggregate = Aggregate.SUM
         self.reload()
 
+    def regroup(self) -> None:
+        """Re-query after the stream's school paths changed shape.
+
+        A focus on ``school`` itself survives -- watching it split the other way
+        is the point -- but anything deeper names a path in the old shape.
+        """
+        self._focus = [label for label in self._focus if not _below_course_root(label)]
+        self.reload()
+
     def set_view(self, view_key: str | None) -> None:
         """Restrict (or stop restricting) the chart to a saved view.
 
@@ -1167,7 +1194,14 @@ class MainWindow(QMainWindow):
         )
         self._auto_fetch_checkbox.toggled.connect(self._on_auto_fetch_toggled)
 
-        self._refresh_stream_picker()  # also syncs the checkbox to the current stream
+        self._course_first_checkbox = QCheckBox("School by course")
+        self._course_first_checkbox.setToolTip(
+            "Show school/<category>/<course> as school/<course>/<category>. "
+            "Changes only what is shown."
+        )
+        self._course_first_checkbox.toggled.connect(self.set_course_first)
+
+        self._refresh_stream_picker()  # also syncs both checkboxes to the current stream
         self._refresh_view_picker()
 
         top_bar = QHBoxLayout()
@@ -1177,6 +1211,7 @@ class MainWindow(QMainWindow):
         top_bar.addWidget(QLabel("View"))
         top_bar.addWidget(self._view_picker)
         top_bar.addWidget(self._auto_fetch_checkbox)
+        top_bar.addWidget(self._course_first_checkbox)
         top_bar.addStretch(1)
 
         central = QWidget()
@@ -1389,11 +1424,34 @@ class MainWindow(QMainWindow):
         self._auto_fetch_checkbox.blockSignals(True)
         self._auto_fetch_checkbox.setChecked(bool(current and current.watch_enabled))
         self._auto_fetch_checkbox.blockSignals(False)
+        self._sync_course_first_checkbox(current)
 
     def _on_stream_picker_changed(self, index: int) -> None:
         key = self._stream_picker.itemData(index)
         if key and key != self._stream_key:
             self.set_stream(key)
+
+    # -- school grouping ---------------------------------------------------
+
+    def toggle_course_first(self) -> None:
+        """The keyboard path to the checkbox."""
+        summary = self._current_stream_summary()
+        if summary is not None and summary.offers_course_first:
+            self.set_course_first(not summary.course_first)
+
+    def set_course_first(self, enabled: bool) -> None:
+        """Show the current stream's school paths course-first, or as stored."""
+        self._client.set_course_first(self._stream_key, enabled)
+        self._sync_course_first_checkbox(self._current_stream_summary())
+        self._day_screen.regroup()
+        self._trends_screen.regroup()
+
+    def _sync_course_first_checkbox(self, current: StreamSummary | None) -> None:
+        box = self._course_first_checkbox
+        box.setVisible(bool(current and current.offers_course_first))
+        box.blockSignals(True)
+        box.setChecked(bool(current and current.course_first))
+        box.blockSignals(False)
 
     # -- views ---------------------------------------------------------------
     # A view restricts every screen to the times a category was active
@@ -1424,7 +1482,8 @@ class MainWindow(QMainWindow):
             self,
             existing_keys=existing,
             streams=streams,
-            category_paths=self._client.category_paths,
+            # A view is matched against paths as imported, whatever is shown.
+            category_paths=partial(self._client.category_paths, as_stored=True),
         )
         if not dialog.exec():
             return
