@@ -514,6 +514,14 @@ top-level category. It answers "what has the shape of my time been" rather than
   its own sub-categories (`media` becomes `media/anime`, `media/gaming`, …).
   `Esc` backs out. This is how per-timer detail is reached without ever putting
   more than eight colours on screen at once.
+- **Double-click a group with no sub-categories** (say `social/in person/friends`,
+  when nothing is filed beneath it) **to see it on its own**, with the axis
+  rescaled to that one series. The title names it (`… · social/in person/friends
+  alone`), and `Esc` returns to the chart you came from. Double-clicking *Other*
+  works the same way, showing the groups folded into it. Both are reshapes of
+  data already on screen, not fresh queries, so they are instant; a recolour
+  keeps you where you are, while any real change (interval, range, metric)
+  returns to the full chart.
 - Periods with no tracking stay empty rather than being skipped, so a gap in
   your history reads as a gap.
 - **Click a legend swatch (or right-click a row) to choose that series' colour:**
@@ -585,7 +593,7 @@ them.
 | `Home` / `End` | Earliest / latest day with data | Start / end of the range |
 | `+` / `-` | Zoom in / out | Fewer / more columns |
 | `F` | Fit the whole day to the window | Fit the whole range |
-| `Esc` | Close the inspector, then clear the filter | Leave the focused group |
+| `Esc` | Close the inspector, then clear the filter | Leave the focused group, or a single-series view |
 | `T` | Today | — |
 | `G` | Go to a date | — |
 | `0` | Reset zoom to the default | — |

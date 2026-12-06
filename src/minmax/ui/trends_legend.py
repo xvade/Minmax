@@ -19,7 +19,7 @@ from PySide6.QtWidgets import QSizePolicy, QWidget
 from minmax.api import StreamKind, TrendMetric, TrendSeries
 from minmax.ui import theme
 from minmax.ui.colour_picker import ColourPicker
-from minmax.ui.trends_view import format_trend_amount
+from minmax.ui.trends_view import can_activate, format_trend_amount
 
 __all__ = ["TrendsLegend"]
 
@@ -196,7 +196,7 @@ class TrendsLegend(QWidget):
 
     def mouseDoubleClickEvent(self, event: QMouseEvent) -> None:
         series = self._series_at(event.position().y())
-        if series is not None and (series.can_drill or series.is_other):
+        if series is not None and can_activate(series, len(self._series)):
             self.seriesActivated.emit(series.label)
 
     def mouseMoveEvent(self, event: QMouseEvent) -> None:
@@ -204,7 +204,7 @@ class TrendsLegend(QWidget):
         colourable = (
             series is not None and not series.is_other and self._swatch_hit(event.position().x())
         )
-        clickable = colourable or (series is not None and (series.can_drill or series.is_other))
+        clickable = colourable or (series is not None and can_activate(series, len(self._series)))
         self.setCursor(
             Qt.CursorShape.PointingHandCursor if clickable else Qt.CursorShape.ArrowCursor
         )

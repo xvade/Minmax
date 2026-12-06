@@ -43,7 +43,7 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import QSizePolicy, QToolTip, QWidget
 
-from minmax.api import StreamKind, TrendMetric, TrendsView
+from minmax.api import StreamKind, TrendMetric, TrendSeries, TrendsView
 from minmax.api.format import format_duration, format_measure, format_value
 from minmax.core.trends import (
     DEFAULT_PIXELS_PER_COLUMN,
@@ -59,12 +59,20 @@ from minmax.core.trends import (
 )
 from minmax.ui import theme
 
-__all__ = ["TrendsChart", "format_trend_amount"]
+__all__ = ["TrendsChart", "can_activate", "format_trend_amount"]
 
 AXIS_GUTTER = 58
 AXIS_STRIP = 34
 PLOT_PADDING_TOP = 12
 BAND_GAP = 2.0
+
+
+def can_activate(series: TrendSeries, shown: int) -> bool:
+    """Whether double-clicking ``series`` does anything, given ``shown`` series
+    on screen: a group with children focuses, "Other" breaks down, and a leaf
+    shows on its own -- unless it already is the only thing on screen, when
+    there is nothing to single it out from."""
+    return series.can_drill or series.is_other or shown > 1
 
 
 class TrendsChart(QWidget):
@@ -620,7 +628,7 @@ class TrendsChart(QWidget):
             value = geometry.max_value * (1.0 - (y - PLOT_PADDING_TOP) / self.plot_height)
             for series, band in zip(view.series, self._bands, strict=True):
                 lower, upper = band[column]
-                if lower <= value <= upper and (series.can_drill or series.is_other):
+                if lower <= value <= upper and can_activate(series, len(view.series)):
                     self.seriesActivated.emit(series.label)
                     return
             return
@@ -631,7 +639,7 @@ class TrendsChart(QWidget):
         nearest: tuple[float, str] | None = None
         for series, values in zip(view.series, self._lines, strict=True):
             reading = values[column]
-            if reading is None or not (series.can_drill or series.is_other):
+            if reading is None or not can_activate(series, len(view.series)):
                 continue
             distance = abs(PLOT_PADDING_TOP + geometry.y_for_value(reading) - y)
             if distance <= threshold and (nearest is None or distance < nearest[0]):

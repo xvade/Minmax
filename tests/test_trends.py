@@ -8,7 +8,14 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from minmax.api import Granularity, InProcessClient, Interval, MinmaxClient, other_breakdown
+from minmax.api import (
+    Granularity,
+    InProcessClient,
+    Interval,
+    MinmaxClient,
+    other_breakdown,
+    solo_series,
+)
 from minmax.core import palette
 from minmax.core.models import IntervalRecord, StreamKind
 from minmax.core.timeref import Instant
@@ -354,6 +361,53 @@ class TestOtherBreakdown:
         real = next(s for s in view.series if not s.is_other)
         with pytest.raises(ValueError, match="not an 'Other'"):
             other_breakdown(view, real)
+
+
+class TestSoloSeries:
+    """A leaf has no children to focus into, so double-clicking it shows it
+    alone: :func:`solo_series` reshapes the view already in hand."""
+
+    def test_only_the_chosen_series_remains(self, many_categories_client: MinmaxClient) -> None:
+        view = many_categories_client.trends("timecard", max_series=3)
+        chosen = view.series[1]
+        solo = solo_series(view, chosen)
+        assert solo.series == [chosen]
+        assert solo.total == chosen.total
+
+    def test_everything_but_the_series_carries_over(
+        self, many_categories_client: MinmaxClient
+    ) -> None:
+        view = many_categories_client.trends("timecard", max_series=3)
+        solo = solo_series(view, view.series[0])
+        assert solo.columns == view.columns
+        assert solo.interval == view.interval
+        assert solo.metric == view.metric
+        assert solo.prefix == view.prefix
+
+    def test_the_axis_is_rescaled_to_the_series_alone(
+        self, many_categories_client: MinmaxClient
+    ) -> None:
+        view = many_categories_client.trends("timecard", max_series=3)
+        chosen = view.series[0]
+        solo = solo_series(view, chosen)
+        # Stacked with its neighbours the ceiling is the whole stack; alone it
+        # is this series' own busiest column, so the axis must shrink to fit.
+        assert 0 < solo.peak_plot_value < view.peak_plot_value
+
+    def test_a_member_of_an_other_fold_can_be_singled_out(
+        self, many_categories_client: MinmaxClient
+    ) -> None:
+        view = many_categories_client.trends("timecard", max_series=3)
+        other = next(s for s in view.series if s.is_other)
+        member = next(m for m in other.members if not m.is_other)
+        solo = solo_series(other_breakdown(view, other), member)
+        assert [s.label for s in solo.series] == [member.label]
+
+    def test_other_is_rejected(self, many_categories_client: MinmaxClient) -> None:
+        view = many_categories_client.trends("timecard", max_series=3)
+        other = next(s for s in view.series if s.is_other)
+        with pytest.raises(ValueError, match="is an 'Other'"):
+            solo_series(view, other)
 
 
 class TestDrillDown:

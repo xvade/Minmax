@@ -35,6 +35,7 @@ from minmax.api.client import (
     TrendsView,
     ViewSummary,
     other_breakdown,
+    solo_series,
     system_timezone,
 )
 from minmax.api.format import format_duration, format_value
@@ -80,6 +81,7 @@ __all__ = [
     "format_duration",
     "format_value",
     "other_breakdown",
+    "solo_series",
     "system_timezone",
     "validate_declaration",
 ]

@@ -66,6 +66,7 @@ from minmax.api import (
     TrendsView,
     ViewSummary,
     other_breakdown,
+    solo_series,
 )
 from minmax.api.format import format_duration, format_measure
 from minmax.ui import shortcuts as bindings
@@ -604,10 +605,11 @@ class TrendsScreen(_ShortcutHost):
         #: any cached breakdown stale, since it was fetched for the view
         #: before it).
         self._other_stack: list[TrendsView] = []
-        #: The "Other" series clicked to reach each entry of ``_other_stack``, in
-        #: order, so a recolour -- which has to re-query -- can walk back into the
-        #: same breakdown instead of dropping the reader out of it.
-        self._other_labels: list[str] = []
+        #: The series double-clicked to reach each entry of ``_other_stack``, in
+        #: order, as (label, is_other): an "Other" breakdown or a lone leaf. A
+        #: recolour -- which has to re-query -- walks back through them instead of
+        #: dropping the reader out of where they were.
+        self._narrowed: list[tuple[str, bool]] = []
         self._since: date | None = None
         self._until: date | None = None
         self._interval = Interval(Granularity.AUTO)
@@ -693,7 +695,7 @@ class TrendsScreen(_ShortcutHost):
         # A real query invalidates any cached "Other" breakdown -- it was
         # fetched for the view before this one, which may no longer exist.
         self._other_stack = []
-        self._other_labels = []
+        self._narrowed = []
         self._view = self._client.trends(
             self._stream_key,
             since=self._since,
@@ -719,7 +721,10 @@ class TrendsScreen(_ShortcutHost):
         # Showing an "Other" breakdown replaces the series on screen without
         # changing the prefix, so the title needs its own word for it or the
         # header would keep describing the view from before the click.
-        other = " · Other" if self._other_stack else ""
+        narrowed = ""
+        if self._narrowed:
+            label, is_other = self._narrowed[-1]
+            narrowed = " · Other" if is_other else f" · {label} alone"
         # A saved view restricting time is a fact about the whole window, not
         # about the trends screen's own state, so it is named the same way a
         # field metric is: appended, never silently absorbed into "where".
@@ -727,8 +732,8 @@ class TrendsScreen(_ShortcutHost):
         # Naming the resolved interval matters most under AUTO, where the reader
         # has not chosen it and would otherwise have to infer it.
         if self._interval.is_auto:
-            return f"{where} · auto ({shown}){metric}{other}{saved_view}"
-        return f"{where} · {shown}{metric}{other}{saved_view}"
+            return f"{where} · auto ({shown}){metric}{narrowed}{saved_view}"
+        return f"{where} · {shown}{metric}{narrowed}{saved_view}"
 
     def _refresh_metric_combo(self) -> None:
         """Repopulate the metric dropdown from the view just loaded.
@@ -791,16 +796,20 @@ class TrendsScreen(_ShortcutHost):
 
     def _on_series_activated(self, label: str) -> None:
         """Route a double-click to what it means for that series: a real
-        category focuses into its children (a fresh query); "Other" shows
-        the breakdown of whatever got folded into it (no query -- the data
-        is already in ``self._view``)."""
+        category with children focuses into them (a fresh query); "Other"
+        shows the breakdown of whatever got folded into it, and a leaf shows
+        on its own (neither queries -- the data is already in ``self._view``).
+        A lone series has nothing to be singled out from, so a leaf double-
+        clicked while already alone does nothing."""
         series = next((item for item in self._view.series if item.label == label), None)
         if series is None:
             return
         if series.is_other:
             self.push_other(series.label)
-        else:
+        elif series.can_drill:
             self.push_focus(series.label)
+        elif len(self._view.series) > 1:
+            self.push_solo(series.label)
 
     def _on_colour_chosen(self, path: str, choice: ColourChoice | None) -> None:
         """Store a series' colour and repaint with it.
@@ -812,10 +821,13 @@ class TrendsScreen(_ShortcutHost):
         is re-entered afterwards, so the reader stays where they were.
         """
         self._client.set_series_colour(self._stream_key, path, choice)
-        breakdown = list(self._other_labels)
+        narrowed = list(self._narrowed)
         self.reload()
-        for label in breakdown:
-            self.push_other(label)
+        for label, is_other in narrowed:
+            if is_other:
+                self.push_other(label)
+            else:
+                self.push_solo(label)
         self.colourChanged.emit()
 
     def push_focus(self, label: str) -> None:
@@ -832,16 +844,28 @@ class TrendsScreen(_ShortcutHost):
         )
         if other is None:
             return
+        self._narrow(other_breakdown(self._view, other), label, is_other=True)
+
+    def push_solo(self, label: str) -> None:
+        """Show one series by itself, the axis rescaled to it -- a local
+        reshape like :meth:`push_other` (see ``api.solo_series``)."""
+        series = next((item for item in self._view.series if item.label == label), None)
+        if series is None or series.is_other:
+            return
+        self._narrow(solo_series(self._view, series), label, is_other=False)
+
+    def _narrow(self, view: TrendsView, label: str, *, is_other: bool) -> None:
+        """Replace what is on screen with ``view``, remembering how to back out."""
         self._other_stack.append(self._view)
-        self._other_labels.append(label)
-        self._view = other_breakdown(self._view, other)
+        self._narrowed.append((label, is_other))
+        self._view = view
         self.chart.set_view(self._view)
         self._title_label.setText(self._title())
         self._refresh_legend()
 
     def pop_focus(self) -> None:
         if self._other_stack:
-            self._other_labels.pop()
+            self._narrowed.pop()
             self._view = self._other_stack.pop()
             self.chart.set_view(self._view)
             self._title_label.setText(self._title())

@@ -137,7 +137,7 @@ ACTIONS: tuple[Action, ...] = (
     Action(TRENDS, "prompt_for_interval", "Interval…", "Shift+D", "Set how long a column covers"),
     Action(TRENDS, "prompt_for_range", "Range…", "R", "Pin the chart to a fixed date range"),
     Action(TRENDS, "clear_range", "All history", "Shift+R", "Unpin the range"),
-    Action(TRENDS, "pop_focus", "Back out", "Escape", "Leave the focused group"),
+    Action(TRENDS, "pop_focus", "Back out", "Escape", "Leave the focused group or single series"),
     Action(CORRELATIONS, "refresh", "Refresh", "R", "Re-run the correlation sweep"),
 )
 

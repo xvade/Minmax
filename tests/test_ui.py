@@ -55,6 +55,7 @@ from minmax.ui.correlations_view import CorrelationsTable
 from minmax.ui.dialogs import IntervalDialog
 from minmax.ui.main_window import MAX_WINDOW_DAYS, MainWindow
 from minmax.ui.timeline_view import Timeline
+from minmax.ui.trends_view import can_activate
 
 PACIFIC = "America/Los_Angeles"
 
@@ -2565,6 +2566,108 @@ class TestSeriesColours:
         screen.pop_focus()
         top = next(s for s in screen._view.series if s.path == parent.path)
         assert top.colour is None
+
+
+class TestSoloLeaf:
+    """Double-clicking a series with no children shows it on its own."""
+
+    @staticmethod
+    def _leaf(screen: object) -> str:
+        view = screen._view  # type: ignore[attr-defined]
+        return next(s.label for s in view.series if not s.can_drill and not s.is_other)
+
+    def test_double_clicking_a_leaf_shows_only_that_series(
+        self, many_categories_window: MainWindow
+    ) -> None:
+        screen = many_categories_window.trends_screen
+        leaf = self._leaf(screen)
+        assert len(screen._view.series) > 1
+
+        screen._on_series_activated(leaf)
+
+        assert [s.label for s in screen._view.series] == [leaf]
+        assert f"{leaf} alone" in screen._title()
+        # The axis is rescaled to the one series, not left at the whole stack.
+        assert screen._view.peak_plot_value > 0
+
+    def test_a_group_with_children_still_focuses(self, window: MainWindow) -> None:
+        screen = window.trends_screen
+        group = next(s.label for s in screen._view.series if s.can_drill)
+
+        screen._on_series_activated(group)
+
+        assert screen.prefix == group
+
+    def test_escape_restores_the_view_from_before(self, many_categories_window: MainWindow) -> None:
+        screen = many_categories_window.trends_screen
+        before = [s.label for s in screen._view.series]
+
+        screen._on_series_activated(self._leaf(screen))
+        screen.pop_focus()
+
+        assert [s.label for s in screen._view.series] == before
+        assert "alone" not in screen._title()
+
+    def test_a_lone_leaf_does_nothing_when_double_clicked_again(
+        self, many_categories_window: MainWindow
+    ) -> None:
+        screen = many_categories_window.trends_screen
+        leaf = self._leaf(screen)
+        screen._on_series_activated(leaf)
+        depth = len(screen._other_stack)
+
+        screen._on_series_activated(leaf)
+
+        assert len(screen._other_stack) == depth
+
+    def test_a_real_reload_leaves_the_solo_view(self, many_categories_window: MainWindow) -> None:
+        screen = many_categories_window.trends_screen
+        screen._on_series_activated(self._leaf(screen))
+
+        screen.cycle_interval()
+
+        assert screen._other_stack == []
+        assert len(screen._view.series) > 1
+
+    def test_recolouring_inside_a_solo_view_stays_in_it(
+        self, many_categories_window: MainWindow
+    ) -> None:
+        screen = many_categories_window.trends_screen
+        leaf = self._leaf(screen)
+        screen._on_series_activated(leaf)
+        path = screen._view.series[0].path
+
+        screen._on_colour_chosen(path, ColourChoice(hex="#ff2d95"))
+
+        assert [s.label for s in screen._view.series] == [leaf]
+        assert screen._view.series[0].swatch.light == "#ff2d95"
+        screen.pop_focus()
+        assert len(screen._view.series) > 1
+
+    def test_a_leaf_inside_an_other_breakdown_can_be_singled_out_and_backed_out_of(
+        self, many_categories_window: MainWindow
+    ) -> None:
+        screen = many_categories_window.trends_screen
+        other = next(s for s in screen._view.series if s.is_other)
+        screen.push_other(other.label)
+        member = next(s.label for s in screen._view.series if not s.is_other and not s.can_drill)
+
+        screen._on_series_activated(member)
+        assert [s.label for s in screen._view.series] == [member]
+
+        screen.pop_focus()  # back to the breakdown...
+        assert len(screen._view.series) == len(other.members)
+        screen.pop_focus()  # ...and from there to the top level
+        assert any(s.is_other for s in screen._view.series)
+
+    def test_the_chart_and_legend_treat_a_leaf_as_clickable_only_among_others(
+        self, many_categories_window: MainWindow
+    ) -> None:
+        screen = many_categories_window.trends_screen
+        leaf = next(s for s in screen._view.series if not s.can_drill and not s.is_other)
+
+        assert can_activate(leaf, len(screen._view.series))
+        assert not can_activate(leaf, 1)
 
 
 class TestBackgroundImport:

@@ -655,6 +655,25 @@ is read by people and a plausible-looking wrong one is worse than none:
   and in percentage mode it stays at zero rather than being stretched to fill —
   an untracked day has no composition to show.
 
+### 8.1.1 What a double-click does
+
+Three outcomes, chosen in `TrendsScreen._on_series_activated`, only one of
+which queries:
+
+- a group with sub-categories (`TrendSeries.can_drill`) is **focused**: a fresh
+  `trends(prefix=…)` call, so the chart splits it into its children;
+- "Other" is **broken down** into the series folded into it
+  (`api.other_breakdown`);
+- a leaf is **shown alone** (`api.solo_series`), the axis rescaled to it.
+
+The last two are pure reshapes of the `TrendsView` already on screen, so they
+cost nothing and the series colours cannot change under the reader. They share
+one stack (`_other_stack`, with `_narrowed` recording what was clicked so a
+recolour can replay it), which `Esc` pops one level at a time and any real
+`reload()` clears — a query invalidates whatever was cached from the one before.
+`ui.trends_view.can_activate` decides whether a series reacts at all; a leaf
+already alone does not, since there is nothing to single it out from.
+
 ### 8.2 Columns, and why they are plotted as averages
 
 The trends chart is indexed by *column*, never by day. A column covers an

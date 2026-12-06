@@ -81,6 +81,10 @@ next.
     - [x] UI toggle ("School by course" checkbox, `C`).
     - [x] Tests (`tests/test_course_first.py`, `TestSchoolByCourse`), screenshots on invented data, README and `docs/architecture.md` D11.
     - [ ] Not covered, only if asked: the CLI shows stored paths; a saved view cannot select one whole course (it matches stored paths).
+  - [x] Double-click a leaf series (one with no sub-categories) on the trends chart or legend to show it on its own. Requested by user 2026-12-06.
+    - [x] `api.solo_series()`: a pure reshape of the view already on screen, like `other_breakdown` (no second query).
+    - [x] UI: leaves become double-clickable; Esc backs out; recolouring inside a solo view stays in it.
+    - [x] Tests, README (trends screen), `docs/architecture.md`, screenshot on invented data.
   - [ ] Confirm dark mode on a real display. It has been verified offscreen with a forced dark palette (chrome, day rules, date chips, and the inspector all follow; category colours hold up), but never seen under the actual macOS dark appearance. **This one needs a human at a screen.**
   - [ ] Unify the two ways of narrowing what is shown: the day screen has a path-prefix filter, the trends screen has a drill-down focus stack. They mean the same thing and should probably be one concept that survives switching screens.
   - [ ] The Shortcuts dialog captures single key sequences only (`setMaximumSequenceLength(1)`). Chords such as `Ctrl+K, Ctrl+S` are rejected rather than stored; decide whether they are worth supporting before the action list grows.

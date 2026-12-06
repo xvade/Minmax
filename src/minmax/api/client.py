@@ -106,6 +106,7 @@ __all__ = [
     "TrendsView",
     "ViewSummary",
     "other_breakdown",
+    "solo_series",
     "system_timezone",
 ]
 
@@ -2069,6 +2070,37 @@ def other_breakdown(view: TrendsView, other: TrendSeries) -> TrendsView:
         view,
         series=members,
         total=sum(member.total for member in members),
+        peak_plot_value=peak_plot_value,
+    )
+
+
+def solo_series(view: TrendsView, series: TrendSeries) -> TrendsView:
+    """A view showing just ``series``, with the axis rescaled to fit it alone.
+
+    The counterpart of :func:`other_breakdown` for a series that has nothing
+    to split into -- a leaf such as ``social/in person/friends``. Like it, this
+    is a pure reshaping of the view already in hand rather than a second
+    query: nothing about the columns, interval, metric, or prefix changes,
+    only which series are drawn and therefore how tall the axis needs to be.
+    That is the point -- beside ``sleep`` a small category is a sliver, and
+    alone it fills the chart.
+
+    ``series`` may be a top-level series or a member of an "Other" fold
+    (:attr:`TrendSeries.members`), so it need not be an element of
+    ``view.series``; ``ValueError`` if it is an "Other" itself, whose
+    own breakdown is :func:`other_breakdown`'s job.
+    """
+    if series.is_other:
+        raise ValueError(f"{series.label!r} is an 'Other' series; use other_breakdown")
+    peak_plot_value = (
+        _peak_reading_average([series])
+        if view.metric.aggregate is Aggregate.MEAN
+        else _peak_daily_stack([series], view.columns)
+    )
+    return replace(
+        view,
+        series=[series],
+        total=series.total,
         peak_plot_value=peak_plot_value,
     )
 
